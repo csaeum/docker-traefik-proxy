@@ -1,0 +1,41 @@
+# This file is part of docker-traefik-proxy.
+#
+# (c) Christian Säum <Christian.Saeum@Web-SEO-Consulting.eu> - Web-SEO-Consulting.eu
+#
+# This source file is subject to the GNU Affero General Public License v3
+# that is bundled with this source code in the file LICENSE.
+
+name: Release-Checks
+
+# Second check stage: runs on GitHub only for release tags, to save Actions minutes.
+# Everyday CI runs on Forgejo (.forgejo/workflows/).
+
+"on":
+  push:
+    tags:
+      - 'v[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    # CodeQL is only free for public repositories. While this one is private the job is skipped,
+    # so it neither fails nor uses paid features.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: actions
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
