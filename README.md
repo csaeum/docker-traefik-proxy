@@ -129,19 +129,19 @@ docker compose down             # Stoppen
 
 ---
 
-## 8. CI/CD & Spiegelung
+## 8. CI/CD & Releases
 
 Die Pipeline (`.forgejo/workflows/ci.yml`) läuft self-hosted auf Forgejo, ganz ohne externe Actions (Checkout per `git clone`):
 
-- **`validate`** (jeder Push/PR auf `main` + Tags): `docker compose config -q`, `yamllint` (relaxed) und `gitleaks` (nur Working-Tree). Es wird **docker compose v2** genutzt (Runner-Image `catthehacker/ubuntu:act-latest`; nötig u. a. für v2-Keys wie `dockerfile_inline`), apt nur als Fallback – **kein** 64-MB-github-Download.
-- **`mirror`** (nur Push, `needs: validate`): spiegelt `main` + Tags **erst nach grünen Checks** nach Codeberg (Org `Docker-Stacks`), mit Retry gegen transiente 502/504. Forgejos eingebauten Push-Mirror dafür **nicht** zusätzlich aktivieren.
-- **`release`** (nur Tag `v*`): baut ein schlankes Deploy-ZIP und hängt es an ein **Forgejo-Release** und – als Backup – an ein **Codeberg-Release** (die Releases-Unit am Codeberg-Repo wird dabei automatisch aktiviert).
+- **`security`**: Gitleaks (Historie), Trivy und Semgrep.
+- **`validate`**: `docker compose config -q` und `yamllint` (relaxed).
+- **`release`** (nur Tag `vJJJJ-MM-X`): baut ein schlankes Deploy-ZIP und legt ein **Forgejo-Release** mit Änderungsliste an. Die Liste kommt aus den Commits seit dem vorigen Release.
 
-Release auslösen:
+Release auslösen (nach dem Merge in `main`):
 
 ```bash
-git tag v1.1
-git push origin v1.1
+git tag -a v2026-12-2 -m "Release v2026-12-2"
+git push origin v2026-12-2
 ```
 
 Details siehe `CICD-Actions.md`.

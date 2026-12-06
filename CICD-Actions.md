@@ -1,72 +1,45 @@
 <!-- CICD-Actions.md - Traefik - START -->
 # CI/CD – Traefik Stack
 
-Self-hosted Forgejo, moeglichst ohne externe Actions (Runner-Abhaengigkeiten gering halten).
+Self-hosted Forgejo, möglichst ohne externe Actions (Runner-Abhängigkeiten gering halten).
 Pipeline nur als echtes Gate – kein Job-Theater.
-
-## Sinnvolle Checks fuer diesen Stack
-
-- **Compose-Validierung:** `docker compose config -q`
-  (prueft Syntax + dass alle `.env`-Variablen aufgeloest werden)
-- **YAML-Lint:** `yamllint configs/ docker-compose.yml`
-- **Secret-Scan:** sicherstellen, dass keine echten Secrets committet werden
-  (`.env` darf nur Platzhalter `CHANGE_ME` / `example.com` enthalten)
 
 ## Pipeline (`.forgejo/workflows/ci.yml`)
 
-Runner-Label: `ubuntu-latest`. **Ganz ohne externe Actions** – Checkout per `git clone` (kein
-`uses:`, vermeidet die Action-Cache-Abhängigkeit des Runners); Compose-Tool: bevorzugt das **docker compose v2** des Runners (das `ubuntu-latest`-Image muss es
-mitbringen – hier `catthehacker/ubuntu:act-latest`; nötig für v2-only-Keys wie `dockerfile_inline`),
-sonst apt `docker-compose-v2`, sonst apt `docker-compose` (v1). **Kein** 64-MB-github-Download mehr.
-`yamllint` über apt, `gitleaks` als gepinnte Binär-Datei.
+Läuft bei jedem Push, bei Pull Requests auf `main` und bei Release-Tags. Checkout per
+`git clone` (kein `uses:`).
 
-- **Job `validate`** – läuft bei jedem Push/PR auf `main` und bei jedem Tag:
-  `docker compose config -q` (daemon-frei) + `yamllint` (relaxed) + `gitleaks dir .`
-  (scannt nur den Working-Tree, nicht die Historie – Alt-Secrets brechen das Gate sonst dauerhaft).
-- **Job `release`** – nur bei Tag `v*` (z. B. `v1.1`):
-  baut ein schlankes Deploy-ZIP (nur `docker-compose.yml`, `.env`, `README.md`, `Projekt.md`,
-  `configs/` – ohne `volumes/`, `logs/`, `.git`, `.idea`, Meta-Dateien) und hängt es an ein
-  Forgejo-Release **und** – als Backup – an ein Codeberg-Release.
+- **`security`:** Gitleaks (komplette Historie), Trivy und Semgrep mit festen Versionen und
+  Prüfsummen. Fehlalarme nur gezielt ausnehmen, mit Begründung (siehe `AI-Rules-MD` → `git.md`).
+- **`validate`:** `docker compose config -q` (ohne Docker-Daemon) und `yamllint` (relaxed).
+- **`release`:** nur bei einem Tag `vJJJJ-MM-X` und erst nach grünem `security` und `validate`.
+  Baut ein Deploy-ZIP (`docker-compose.yml`, `.env`, `README.md`, `Projekt.md`, `LICENSE`,
+  `configs/`) und legt ein **Forgejo-Release** an. Die Release-Notes erzeugt
+  `.forgejo/scripts/release-notes.sh` aus den Conventional-Commits seit dem vorigen Release-Tag
+  (Neu, Behoben, Abhängigkeiten und Images, Weitere Änderungen).
 
-## Spiegelung nach Codeberg
+## GitHub (zweite Prüfstufe)
 
-Die Spiegelung von Code (`main`) + Tags nach Codeberg läuft über den eigenen Job **`mirror`**
-in der Pipeline – **test-gegated**: er hat `needs: validate` und startet erst, wenn die Checks
-grün sind. Ein fehlerhafter Commit wird also **nicht** gespiegelt.
+`.github/workflows/release.yml` läuft nur bei Release-Tags (CodeQL, nur bei öffentlichem Repo).
+`.github/dependabot.yml` meldet neue Images (`docker-compose`) und Action-Versionen. Dependabot-PRs
+sind nur Hinweise, Updates setzt du auf Forgejo um (der Push-Mirror löscht GitHub-Branches).
 
-- **Trigger:** nur bei Push-Events (`github.event_name == 'push'`), nicht bei PRs.
-- **Auth:** `oauth2:<CODEBERG_TOKEN>` im Push-URL → der Pfad-Owner (Org `Docker-Stacks`) darf
-  vom Token-Besitzer abweichen.
-- **Refs:** `HEAD:refs/heads/main` + `refs/tags/*:refs/tags/*` (voll qualifiziert, funktioniert
-  auch bei noch leerem Ziel-Repo).
-- Das Ziel-Repo wird bei Bedarf idempotent angelegt (Org- bzw. User-Endpunkt der Codeberg-API).
+## Secrets / Variablen
 
-> **Wichtig:** Forgejos eingebauten **Push-Mirror** (Repo → Einstellungen → Spiegeleinstellungen)
-> hierfür **nicht** zusätzlich aktivieren – sonst wird doppelt (und ungegated) gespiegelt.
-
-Der `mirror`-Job spiegelt nur Git-Refs (Commits/Branches/Tags), **keine** Releases/ZIP-Assets
-(die liegen in Gitea/Forgejo in der DB, nicht im Git). Das Deploy-ZIP wird deshalb separat vom
-`release`-Job zusätzlich nach Codeberg geladen: Er pusht den Tag, aktiviert am Codeberg-Repo bei
-Bedarf die **Releases-Unit** (`has_releases`) und hängt das ZIP idempotent an ein Codeberg-Release.
-Dafür braucht der `CODEBERG_TOKEN` den Scope **`write:repository`**. Alle Codeberg-Pushes und
--API-Aufrufe sind gegen transiente **502/504** mit Retry (Backoff) abgesichert.
-
-## Benötigte Secrets / Variablen (Repo- oder Org-Ebene)
-
-- `secrets.GITHUB_TOKEN` – wird von Forgejo automatisch bereitgestellt (Forgejo-Release + Checkout).
-- `secrets.CODEBERG_TOKEN` – Codeberg Access-Token mit Scope `write:repository` (Spiegelung im `mirror`-Job **und** Codeberg-Release/ZIP im `release`-Job).
-- `vars.CODEBERG_USER` – Codeberg-Owner = Org/Benutzer (hier `Docker-Stacks`).
-- `vars.CODEBERG_REPO` – *optional*: abweichender Repo-Name auf Codeberg (Override).
-
-Fehlen `CODEBERG_TOKEN` / `CODEBERG_USER`, überspringt der `mirror`-Job sich selbst – die
-Pipeline bleibt grün.
+Keine eigenen nötig. `secrets.GITHUB_TOKEN` stellt Forgejo automatisch bereit (Checkout und Release).
 
 ## Release auslösen
 
+Nach dem Merge in `main`:
+
 ```bash
-git tag v1.1
-git push origin v1.1
+git fetch --tags
+git tag --list "v$(date +%Y-%m)-*" --sort=-version:refname
+git tag -a v2026-12-2 -m "Release v2026-12-2"
+git push origin v2026-12-2
 ```
+
+Die Nummer am Ende zählt die Releases im Monat und beginnt jeden Monat neu bei 1.
 
 ## Hinweis
 
