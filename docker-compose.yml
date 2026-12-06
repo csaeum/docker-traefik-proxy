@@ -1,7 +1,7 @@
 # docker-compose.yaml - Traefik - START
 services:
   traefik:
-    image: traefik:v3.6  # Pinned version statt latest
+    image: traefik:v3.8  # Pinned version statt latest
     container_name: ${COMPOSE_PROJECT_NAME}
     command:
       # Echte ACME-E-Mail aus der .env (statische traefik.yaml kann keine Env-Variablen lesen)
