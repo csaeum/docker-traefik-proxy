@@ -1,0 +1,137 @@
+# traefik.yaml Traefik - START
+# ========================================
+# Access Logging
+# ========================================
+# Kein filePath -> Ausgabe auf stdout. Rotation uebernimmt der Docker-Logging-Driver
+# (siehe logging-Block in docker-compose.yml). Access-Log unterstuetzt KEINE interne Rotation.
+accessLog:
+  format: "json"
+  filters:
+    statusCodes:
+      - "400-599"
+    minDuration: "10ms"
+
+# ========================================
+# API & Dashboard
+# ========================================
+api:
+  dashboard: true
+  insecure: false
+
+# ========================================
+# Certificate Resolvers
+# ========================================
+# Hinweis: Die statische Konfig kann KEINE Env-Variablen lesen. Die echte E-Mail wird
+# in docker-compose.yml per command-Flag aus ${LETSENCRYPT_EMAIL} gesetzt und ueberschreibt
+# den Platzhalter hier.
+certificatesResolvers:
+  letsEncrypt:
+    acme:
+      email: "admin@example.com"
+      tlschallenge: true
+      storage: "/letsencrypt/Traefik.json"
+      caServer: "https://acme-v02.api.letsencrypt.org/directory"
+
+# ========================================
+# Entry Points
+# ========================================
+entryPoints:
+  web-http:
+    address: ":80"
+    forwardedHeaders:
+      trustedIPs:
+        - "127.0.0.1/32"
+        # Bei vorgelagertem Proxy/CloudFlare hier dessen IP-Ranges ergaenzen
+
+  websecure-https:
+    address: ":443"
+    http:
+      tls:
+        certResolver: letsEncrypt
+        options: "modern"
+    http3:
+      advertisedPort: 443
+    forwardedHeaders:
+      trustedIPs:
+        - "127.0.0.1/32"
+        # Bei vorgelagertem Proxy/CloudFlare hier dessen IP-Ranges ergaenzen
+
+  # Interner Monitoring-Entrypoint fuer Zabbix-Agent2 (Metrics + Ping).
+  # Wird NICHT auf einen Host-Port veroeffentlicht -> nur im Docker-Netz erreichbar.
+  metrics:
+    address: ":8082"
+
+# ========================================
+# Experimental Features
+# ========================================
+experimental:
+  plugins:
+    geoblock:
+      moduleName: "github.com/PascalMinder/geoblock"
+      version: "v0.3.3"
+
+# ========================================
+# Global Settings
+# ========================================
+global:
+  checkNewVersion: true
+  sendAnonymousUsage: false
+
+# ========================================
+# Application Logging
+# ========================================
+# Datei-Log mit interner Rotation (lumberjack). Datei liegt im gemounteten ./logs.
+log:
+  compress: true
+  filePath: "/var/log/traefik.log"
+  format: json
+  level: INFO
+  maxAge: 7
+  maxBackups: 5
+  maxSize: 50
+
+# ========================================
+# Metrics (Prometheus) -> interner Monitoring-Entrypoint
+# ========================================
+metrics:
+  prometheus:
+    entryPoint: "metrics"
+    addEntryPointsLabels: true
+    addServicesLabels: true
+    buckets:
+      - 0.1
+      - 0.3
+      - 1.2
+      - 5.0
+
+# ========================================
+# Ping / Health Check -> interner Monitoring-Entrypoint
+# ========================================
+ping:
+  entryPoint: "metrics"
+
+# ========================================
+# Providers
+# ========================================
+providers:
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    exposedByDefault: false
+    network: "traefik_proxy_network"
+    watch: true
+  file:
+    filename: "/etc/traefik/traefik-dynamic.yaml"
+    watch: true
+  providersThrottleDuration: 2s
+
+# ========================================
+# Server Transport
+# ========================================
+serversTransport:
+  insecureSkipVerify: false
+  maxIdleConnsPerHost: 64
+  forwardingTimeouts:
+    dialTimeout: 30s
+    responseHeaderTimeout: 60s
+    idleConnTimeout: 90s
+# traefik.yaml Traefik - ENDE

@@ -1,0 +1,143 @@
+# traefik-dynamic.yaml - Traefik - START
+# ========================================
+# HTTP Middlewares (Wiederverwendbare Bausteine)
+# ========================================
+http:
+  middlewares:
+    # Hinweis: Die Dashboard-BasicAuth wird NICHT hier definiert, sondern in
+    # docker-compose.yml als Label 'dashboard-auth-env' aus der .env (Hash + User).
+    # So bleibt der Passwort-Hash an genau einer Stelle.
+
+    # ========================================
+    # Redirects
+    # ========================================
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+
+    redirect-to-www:
+      redirectRegex:
+        regex: "^(https?://)([^w].*|w[^w].*|ww[^w].*|www[^.].*)"
+        replacement: "${1}www.${2}"
+        permanent: true
+
+    redirect-to-non-www:
+      redirectRegex:
+        regex: "^(https?://)www\\.(.+)"
+        replacement: "${1}${2}"
+        permanent: true
+
+    remove-html:
+      redirectRegex:
+        regex: "^(.*)\\.html$"
+        replacement: "${1}"
+        permanent: true
+
+    # ========================================
+    # Geo-Blocking
+    # ========================================
+    geo-block:
+      plugin:
+        geoblock:
+          allowLocalRequests: true
+          allowUnknownCountries: false
+          api: https://get.geojs.io/v1/ip/country/{ip}
+          apiTimeoutMs: 150
+          cacheSize: 200
+          countries:
+            - RU  # Russland
+            - CN  # China
+            - IR  # Iran
+            - IN  # Indien
+            - PK  # Pakistan
+            - BD  # Bangladesch
+            - ID  # Indonesien
+            - SG  # Singapur
+            - PH  # Philippinen
+            - VN  # Vietnam
+            - TH  # Thailand
+            - MY  # Malaysia
+            - KR  # Südkorea
+            - KZ  # Kasachstan
+            - HK  # Hongkong
+            - TW  # Taiwan
+            - AE  # VAE
+            - QA  # Katar
+            - SA  # Saudi-Arabien
+            - JP  # Japan
+            - NP  # Nepal
+            - LK  # Sri Lanka
+          blackListMode: true
+          httpStatusCodeDeniedRequest: 403
+          logAllowedRequests: false
+          logApiRequests: true
+          logLocalRequests: false
+          silentStartUp: false
+
+    # ========================================
+    # Rate Limiting & DoS Protection
+    # ========================================
+    rate-limit:
+      rateLimit:
+        average: 100
+        burst: 50
+        period: 1s
+
+    in-flight-limit:
+      inFlightReq:
+        amount: 100
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+
+    # ========================================
+    # Security Headers
+    # ========================================
+    security-headers:
+      headers:
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "geolocation=(), microphone=(), camera=()"
+
+    # ========================================
+    # Security Headers - FrameDeny False
+    # ========================================
+    security-headers-framedeny-false:
+      headers:
+        customResponseHeaders:
+          X-Frame-Options: "SAMEORIGIN"
+        contentTypeNosniff: true
+        browserXssFilter: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "geolocation=(), microphone=(), camera=()"
+
+    # ========================================
+    # Performance
+    # ========================================
+    compression:
+      compress:
+        excludedContentTypes:
+          - "text/event-stream"
+
+# ========================================
+# TLS Options
+# ========================================
+tls:
+  options:
+    modern:
+      minVersion: "VersionTLS13"
+      sniStrict: true
+      cipherSuites:
+        - "TLS_AES_128_GCM_SHA256"
+        - "TLS_AES_256_GCM_SHA384"
+        - "TLS_CHACHA20_POLY1305_SHA256"
+# traefik-dynamic.yaml - Traefik - ENDE

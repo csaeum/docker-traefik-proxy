@@ -1,0 +1,90 @@
+# docker-compose.yaml - Traefik - START
+services:
+  traefik:
+    image: traefik:v3.6  # Pinned version statt latest
+    container_name: ${COMPOSE_PROJECT_NAME}
+    command:
+      # Echte ACME-E-Mail aus der .env (statische traefik.yaml kann keine Env-Variablen lesen)
+      - "--certificatesresolvers.letsEncrypt.acme.email=${LETSENCRYPT_EMAIL}"
+    environment:
+      - TZ=${TIMEZONE}
+    labels:
+      - traefik.enable=true
+
+      # ========================================
+      # Middlewares (Env-Variable gesteuert)
+      # ========================================
+      # Dashboard Authentication
+      - traefik.http.middlewares.dashboard-auth-env.basicauth.users=${DASHBOARD_USER}:${DASHBOARD_PASSWORD_HASH}
+      - traefik.http.middlewares.dashboard-auth-env.basicauth.realm=Traefik Dashboard
+
+      # Rate Limiting (aus .env steuerbar)
+      - traefik.http.middlewares.rate-limit-env.ratelimit.average=${RATE_LIMIT_AVERAGE}
+      - traefik.http.middlewares.rate-limit-env.ratelimit.burst=${RATE_LIMIT_BURST}
+      - traefik.http.middlewares.rate-limit-env.ratelimit.period=${RATE_LIMIT_PERIOD}
+
+      # In-Flight Limiting (aus .env steuerbar)
+      - traefik.http.middlewares.in-flight-limit-env.inflightreq.amount=${IN_FLIGHT_LIMIT}
+
+      # ========================================
+      # Dashboard Router (HTTP -> HTTPS Redirect)
+      # ========================================
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard-http.rule=${HOSTRULE}
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard-http.entrypoints=web-http
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard-http.middlewares=redirect-to-https@file
+
+      # ========================================
+      # Dashboard Router (HTTPS)
+      # ========================================
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.rule=${HOSTRULE} && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.entrypoints=websecure-https
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.service=api@internal
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.tls.certresolver=letsEncrypt
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.tls.options=modern@file
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.middlewares=dashboard-auth-env,rate-limit-env,security-headers@file
+    networks:
+      - traefik_proxy_network
+      - default
+    ports:
+      - mode: host
+        published: 80
+        target: 80
+      - mode: host
+        published: 443
+        target: 443
+        protocol: tcp  # HTTPS (HTTP/2 etc.) auf Port 443 (TCP)
+      - mode: host
+        published: 443
+        target: 443
+        protocol: udp  # Zusätzlich HTTP/3 auf Port 443 (UDP/QUIC)
+      # Port 8082 (Metrics/Ping) wird BEWUSST nicht veroeffentlicht.
+      # Der Zabbix-Agent2 erreicht ihn netzintern ueber http://traefik:8082
+    restart: unless-stopped
+    healthcheck:
+      # Nutzt den internen ping-Endpoint (entryPoint metrics:8082) ueber das Traefik-Binary.
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      # Rotation des Access-Logs (geht auf stdout) ueber den Docker json-file Driver.
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+    volumes:
+      - ./configs/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./configs/traefik-dynamic.yaml:/etc/traefik/traefik-dynamic.yaml:ro
+      - ./logs:/var/log:rw                 # Application-Log (traefik.log)
+      - ./volumes:/letsencrypt:rw          # Let's Encrypt Zertifikate (acme.json)
+      - /etc/localtime:/etc/localtime:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+networks:
+  default:
+    driver: bridge
+  traefik_proxy_network:
+    external: true
+    name: ${PROXY_NETWORK}
+# docker-compose.yaml - Traefik - ENDE

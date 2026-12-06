@@ -1,0 +1,30 @@
+# .gitignore - Traefik - START
+
+# ========================================
+# Laufzeitdaten (niemals ins Git)
+# ========================================
+# Let's Encrypt Zertifikate / acme.json
+volumes/
+# Log-Dateien
+logs/
+
+# ========================================
+# CI/CD Build-Artefakte (lokaler Pipeline-Test)
+# ========================================
+dist/
+
+# ========================================
+# Lokale Overrides / echte Secrets
+# ========================================
+.env.local
+.env.*.local
+docker-compose.*.local.yml
+docker-compose.*.local.yaml
+
+# ========================================
+# IDE / OS
+# ========================================
+*.iml
+.DS_Store
+
+# .gitignore - Traefik - ENDE
